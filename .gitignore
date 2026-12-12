@@ -1,0 +1,14 @@
+bin/
+obj/
+*.dll
+*.pdb
+*.zip
+*.save
+*.log
+.env*
+.vs/
+.idea/
+crew-backups/
+manifest.json
+summary.json
+crew.json

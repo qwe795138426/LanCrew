@@ -1,0 +1,18 @@
+{
+  "id": "LanCrew",
+  "name": "同行 · LAN Crew",
+  "version": "0.3.0",
+  "author": "Local",
+  "description": "直连大厅、队伍通信、网络状态与楼层回溯。",
+  "has_pck": false,
+  "has_dll": true,
+  "affects_gameplay": false,
+  "dependencies": [
+    {
+      "id": "sts2_lan_coop"
+    },
+    {
+      "id": "STS2-RitsuLib"
+    }
+  ]
+}
