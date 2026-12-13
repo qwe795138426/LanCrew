@@ -35,12 +35,11 @@ public static partial class Plugin
             void Save(RunEntry e){
                 if(e.Owner!=Settings.PlayerId)throw new IOException("房主身份不匹配");
                 Backup(c,e,"断线");
-                Report($"队友离线 · 已备份第 {e.Act} 幕 {e.Floor} 层");
+                Report($"队友离线 · 最近保存点已备份：第 {e.Act} 幕 {e.Floor} 层");
             }
             if(entry!=null)Save(entry);
             else Report("队友离线 · 暂无完整保存点");
-            if(pending==null||pending.IsCompleted)return;
-            await pending;
+            if(pending!=null)await pending;
             if(!ReferenceEquals(host,watched)||!Active||Catalog.RootPath!=c.RootPath||!Prop<bool>("RunStateTrust","Trusted"))return;
             var next=Prop<RunEntry?>("SaveLibrary","ActiveEntry");
             if(next!=null&&(entry==null||entry.Id==next.Id&&entry.Revision!=next.Revision))Save(next);
@@ -62,6 +61,12 @@ public static partial class Plugin
 
     static bool Automatic(RunCatalog v,RunEntry e)=>e.Name.StartsWith("自动 · ",StringComparison.Ordinal)
         && e.SourceKey.StartsWith(Prefix+e.Id+":",StringComparison.Ordinal) && !Favorite(v,e);
+    static void DeleteBackup(RunCatalog c,RunEntry item,ulong owner){
+        var vault=Vault(c);var current=vault.Read(item.Id);
+        if(current.Owner!=owner||current.Revision!=item.Revision||Favorite(vault,current))
+            throw new IOException("备份已变化、已收藏或不属于当前房主。");
+        vault.Retire(current.Id,current.Revision,"deleted");
+    }
     static void TrimVault(RunCatalog v,ulong owner) {
         var items=v.List().Where(e=>e.Owner==owner && Automatic(v,e)).OrderByDescending(e=>e.SavedAt).ToArray();
         if(items.Length<=AutoLimit)return;
@@ -70,11 +75,21 @@ public static partial class Plugin
         foreach(var e in items.Skip(AutoLimit))
             if(!Favorite(v,e))v.Retire(e.Id,e.Revision,"rotated");
     }
+    static SerializableRun ValidateSnapshot(RunEntry entry,byte[] bytes){
+        var run=(SerializableRun)Call("SaveLibrary","Decode",bytes,false)!;
+        Call("SaveLibrary","ValidateRun",run);
+        if(Source(entry)!=(string)Call("RunStorage","Key",run)! || run.Players.Count!=entry.PlayerCount ||
+            !run.Players.Select(p=>p.NetId).Order().SequenceEqual(entry.Slots.Select(s=>s.NativeId).Order()))
+            throw new IOException("存档实际来源或角色不匹配，未生成副本。");
+        return run;
+    }
     static RunEntry Restore(RunCatalog c,RunEntry e,ulong owner) {
         var v=Vault(c);var current=v.Read(e.Id);
         if(current.Revision!=e.Revision||current.Owner!=owner||string.IsNullOrEmpty(Source(current)))throw new IOException("备份或身份已变化。");
+        var bytes=v.ReadPayload(current);
+        ValidateSnapshot(current,bytes);
         var id=Guid.NewGuid().ToString("N");
-        return c.Commit(current with {Id=id,SourceKey=Prefix+id+":"+Source(current),Name=$"恢复 · {e.Act}幕 {e.Floor}层 · {DateTime.Now:MM-dd HH:mm}"},v.ReadPayload(current));
+        return c.Commit(current with {Id=id,SourceKey=Prefix+id+":"+Source(current),Name=$"恢复 · {e.Act}幕 {e.Floor}层 · {DateTime.Now:MM-dd HH:mm}"},bytes);
     }
     static bool CheckBuild(string file) {
         using var info=JsonDocument.Parse(File.ReadAllBytes(file));

@@ -17,7 +17,9 @@ public static partial class Plugin {
             if(peers.Length>0)lines.Add((string?)Call("AdmissionTransport","ReloadBlockReason",ids)??"队友支持快速 SL 协议");
         }else lines.Add("客机 · 人数及存档由房主核对");
         foreach(var id in peers)lines.Add(Clean(Name(id))+" · "+(stats.TryGetValue(id,out var s)&&System.Environment.TickCount64-s.At<8000?s.Text:"等待网络采样"));
-        lines.Add("队友模组版本：未独立核对");
+        var session=Prop<string>("AdmissionTransport","Session");
+        lines.Add(watched==null && FreshCheck(session,System.Environment.TickCount64)?comparison:
+            watched!=null?"房主未获取队友清单":"尚未核对当前房间的模组");
         return string.Join("\n",lines);
     }
 }

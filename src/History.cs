@@ -71,6 +71,7 @@ public static partial class Plugin
     static RunEntry Branch(RunCatalog c,RunEntry parent,string revision) {
         var e=Floors(c,parent).Single(x=>x.Revision==revision && x.Revision!=parent.Revision);
         var data=ReadPoint(c,parent,e);
+        ValidateSnapshot(e,data);
         Backup(c,parent);
         var id=Guid.NewGuid().ToString("N");
         return c.Commit(e with {Id=id,SourceKey=Prefix+id+":"+Source(e),Name=$"回溯 · 第{e.Act}幕 {e.Floor}层 · {DateTime.Now:MM-dd HH:mm}"},data);
@@ -88,18 +89,25 @@ public static partial class Plugin
         if(menu.HasNode("CrewHistory") || Active)return;
         Call("RunStorage","RequireIdle");
         var c=Catalog;
-        var entries=c.Inspect().Select(i=>i.Entry).OfType<RunEntry>().Where(e=>e.Owner==Settings.PlayerId).OrderByDescending(e=>e.SavedAt).ToList();
+        var entries=new List<RunEntry>();
         var page=(Control)Activator.CreateInstance(Mod("NativePage"))!;
         page.Name="CrewHistory";
         void Set(string key,object value)=>page.GetType().GetProperty(key)!.SetValue(page,value);
         Set("Heading","存档管理 · 楼层回溯");Set("CloseRequested",(Action)page.QueueFree);menu.AddChild(page);
-        var body=(Node)page.GetType().GetProperty("Body")!.GetValue(page)!;
+        var container=(Node)page.GetType().GetProperty("Body")!.GetValue(page)!;
+        var tabs=new TabBar();container.AddChild(tabs);
+        foreach(var name in new[]{"最近对局","楼层回溯","备份库","收藏"})tabs.AddTab(name);
+        var body=new VBoxContainer();container.AddChild(body);
         Button((Node)page.GetType().GetProperty("Footer")!.GetValue(page)!,"Back","返回",page.QueueFree);
         void Text(string s)=>Call("NativeUi","Label",body,s,24,false);
-        if(entries.Count==0)Text("尚无可回溯的多人存档。");
         bool busy=false;
         var v=Vault(c);
-        void Refresh(){page.GetParent().RemoveChild(page);page.QueueFree();History(menu,launch);}
+        void Refresh(){
+            if(!GodotObject.IsInstanceValid(page)||page.IsQueuedForDeletion())return;
+            foreach(var child in body.GetChildren()){body.RemoveChild(child);child.QueueFree();}
+            try{Render(tabs.CurrentTab);}catch(Exception ex){Text("无法显示列表："+ex.GetBaseException().Message);}
+            Call("NativeUi","FocusLoop",page);
+        }
         void Keep(RunEntry parent,RunEntry point) {
             if(busy)return;
             try {
@@ -109,18 +117,30 @@ public static partial class Plugin
                 var id=Guid.NewGuid().ToString("N");
                 var saved=v.Commit(point with {Id=id,Name="手动备份",SourceKey=Prefix+id+":"+Source(point)},bytes);
                 if(!v.ReadPayload(saved).AsSpan().SequenceEqual(bytes))throw new IOException("备份校验失败");
-                Toggle(v,saved);Refresh();
+                Toggle(v,saved);tabs.CurrentTab=3;
             }catch(Exception ex){Notice(menu,ex.GetBaseException().Message);}
         }
-        var saved=v.Inspect().Select(i=>i.Entry).OfType<RunEntry>().Where(x=>x.Owner==Settings.PlayerId).OrderByDescending(x=>Favorite(v,x)).ThenByDescending(x=>x.SavedAt).ToArray();
+        void Render(int tab){
+        if(tab>=2){
+        var saved=v.Inspect().Select(i=>i.Entry).OfType<RunEntry>().Where(x=>x.Owner==Settings.PlayerId).OrderByDescending(x=>x.SavedAt).ToArray();
         Text($"自动备份 {saved.Count(x=>Automatic(v,x))}/{AutoLimit}   ·   收藏 {saved.Count(x=>Favorite(v,x))}");
-        if(saved.Length==0)Text("暂无备份");
-        foreach(var item in saved) {
+        var visible=saved.Where(x=>Favorite(v,x)==(tab==3)).ToArray();
+        if(visible.Length==0)Text(tab==3?"暂无收藏":"暂无未收藏备份");
+        foreach(var item in visible) {
             var title=$"{item.Act}幕 {item.Floor}层 · {item.SavedAt.ToLocalTime():MM-dd HH:mm}";
             Text(item.Name+" · "+title);
             var row=new HBoxContainer();body.AddChild(row);
+            row.AddThemeConstantOverride("separation",0);
             Button(row,"Favorite",Favorite(v,item)?"★ 已收藏":"☆ 收藏",()=>{
                 if(!busy)try{Toggle(v,item);Refresh();}catch(Exception ex){Notice(menu,ex.Message);}
+            });
+            if(tab==2)Button(row,"Delete","删除备份",async ()=>{
+                if(busy)return;busy=true;
+                try{
+                    if(!await Ask(page,"删除此备份？",item.Name+" · "+title+"\n仅删除此备份，操作不可撤销。","删除"))return;
+                    if(!GodotObject.IsInstanceValid(page)||!page.IsVisibleInTree()||Catalog.RootPath!=c.RootPath)return;
+                    Call("RunStorage","RequireIdle");DeleteBackup(c,item,Settings.PlayerId);Refresh();
+                }catch(Exception ex){Guard(()=>Notice(menu,ex.GetBaseException().Message));}finally{busy=false;}
             });
             Button(row,"Restore","恢复副本",async ()=>{
                 if(busy)return;busy=true;
@@ -128,14 +148,21 @@ public static partial class Plugin
                     if(!await (Task<bool>)Call("NativeUi","Confirm",page,"恢复备份？",title+"\n创建独立存档，不覆盖原进度。","恢复","CrewRestore")!)return;
                     if(!GodotObject.IsInstanceValid(page)||!page.IsVisibleInTree()||Catalog.RootPath!=c.RootPath)return;
                     Call("RunStorage","RequireIdle");Call("RunStorage","ValidateEnvironment",item);
-                    Restore(c,item,Settings.PlayerId);Refresh();
+                    Restore(c,item,Settings.PlayerId);tabs.CurrentTab=0;
                 }catch(Exception ex){Guard(()=>Notice(menu,ex.GetBaseException().Message));}finally{busy=false;}
             });
         }
-        Text("楼层回溯");
+        return;
+        }
+        if(tab==0)entries=c.Inspect().Select(i=>i.Entry).OfType<RunEntry>().Where(e=>e.Owner==Settings.PlayerId).OrderByDescending(e=>e.SavedAt).ToList();
+        if(entries.Count==0)Text("尚无可用的多人存档。");
         foreach(var e in entries) {
             Text($"{e.Name}   ·   {e.PlayerCount} 人   ·   当前第 {e.Act} 幕 {e.Floor} 层");
-            Button(body,"Save"+e.Id,"备份当前进度",()=>Keep(e,e));
+            if(tab==0){
+                var commands=new HBoxContainer();body.AddChild(commands);
+                Button(commands,"Resume","继续对局",()=>{if(!busy)try{Call("RunStorage","RequireIdle");launch(e);page.QueueFree();}catch(Exception ex){Notice(menu,ex.GetBaseException().Message);}});
+                Button(commands,"Save","备份并收藏",()=>Keep(e,e));continue;
+            }
             var past=Floors(c,e).Where(x=>x.Revision!=e.Revision).ToList();
             if(past.Count==0)Text("尚无更早楼层。");
             foreach(var old in past) {
@@ -155,6 +182,7 @@ public static partial class Plugin
                 });
             }
         }
-        Call("NativeUi","FocusLoop",page);
+        }
+        tabs.TabChanged+=_=>Refresh();Refresh();
     }
 }

@@ -48,12 +48,17 @@ public static partial class Plugin
         var room=(AdmissionMessage)AccessTools.Field(__instance.GetType(),"_room").GetValue(__instance)!;
         if(selected.GetValue(__instance)==null && SavedRoleChoice.CanSelect(room,Settings.PlayerId)) selected.SetValue(__instance,Settings.PlayerId);
     });
+    static string checkedSession="",comparison="";
+    static Endpoint? checkedAddress;
+    static long checkedAt;
+    static bool FreshCheck(string session,long now)=>session.Length>0&&session==checkedSession&&now-checkedAt is >=0 and <60000;
     static void Inspect(object __instance,AdmissionMessage __0)=>Guard(()=>{
         object Field(string key)=>AccessTools.Field(__instance.GetType(),key).GetValue(__instance)!;
         var slots=(Node)Field("_slots");
         var endpoint=(Endpoint)Field("_inspectedEndpoint");
         var label=(Label)Call("NativeUi","Label",slots,"正在对照房主的模组清单…",21,false)!;
-        _=Compare(label,endpoint,__0.Session);
+        if(checkedAddress==endpoint && FreshCheck(__0.Session,System.Environment.TickCount64))label.Text=comparison;
+        else _=Compare(label,endpoint,__0.Session);
     });
     static async Task Compare(Label label,Endpoint endpoint,string session) {
         using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(12));
@@ -66,6 +71,9 @@ public static partial class Plugin
             var local=Prop<List<SyncMod>>("ModSyncInventory","LastProfile");
             if(local.Count==0)throw new IOException("本机清单尚未就绪。");
             label.Text=Diff(profile,local,Prop<string>("GameBuild","Version"));
+            if(profile.Session==session && session.Length>0){
+                checkedSession=session;checkedAddress=endpoint;comparison=label.Text;checkedAt=System.Environment.TickCount64;
+            }
         }catch(Exception){ if(GodotObject.IsInstanceValid(label)&&label.IsInsideTree())label.Text="无法核对模组，请手动确认双方版本。"; }
         finally{ if(GodotObject.IsInstanceValid(label))label.TreeExiting-=Stop; }
     }

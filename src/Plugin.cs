@@ -12,11 +12,18 @@ public static partial class Plugin
     static Type Mod(string name) => typeof(RunCatalog).Assembly.GetType("Sts2LanCoop.Mod."+name,true)!;
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(string,string),PropertyInfo> properties=new();
     static T Prop<T>(string type,string key) => (T)properties.GetOrAdd((type,key),static k=>Mod(k.Item1).GetProperty(k.Item2)!).GetValue(null)!;
-    static object? Call(string type,string name,params object?[] args) => AccessTools.Method(Mod(type),name).Invoke(null,args);
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<(string,string),MethodInfo> methods=new();
+    static object? Call(string type,string name,params object?[] args) => methods.GetOrAdd((type,name),static k=>AccessTools.Method(Mod(k.Item1),k.Item2)).Invoke(null,args);
     static bool Active => Prop<bool>("LanSession","Active");
     static LanSettings Settings => Prop<LanSettings>("LanSession","Settings");
     static RunCatalog Catalog => Prop<RunCatalog>("SaveLibrary","Catalog");
-    static void Guard(Action work) { try { work(); } catch(Exception e) { Console.Error.WriteLine("[LanCrew] "+e.GetBaseException().Message); } }
+    static string lastError="";
+    static long lastErrorTime;
+    static void Guard(Action work) { try { work(); } catch(Exception e) {
+        var message=e.GetBaseException().Message;var now=System.Environment.TickCount64;
+        if(lastError==message && now-lastErrorTime<10000)return;
+        lastError=message;lastErrorTime=now;Console.Error.WriteLine("[LanCrew] "+message);
+    } }
     public static void Init()
     {
         var corePath=typeof(RunCatalog).Assembly.Location;
@@ -28,6 +35,7 @@ public static partial class Plugin
         }catch(Exception ex){Console.Error.WriteLine("[LanCrew] 自检未通过，已停用："+ex.Message);return;}
         using var dll=File.OpenRead(corePath);
         if(Convert.ToHexString(SHA256.HashData(dll))!="999AB055B9D78DF3FC659B75C3760D8AACCD3DBD1B32D9E20D28A30A5BFF1493") { Console.WriteLine("[LanCrew] Unsupported LAN build"); return; }
+        Guard(InstallSyncGuard);
         var h=new Harmony("local.sts2.lancrew");
         void Hook(Type t,string name,string handler,bool before=false) {
             var hm=new HarmonyMethod(typeof(Plugin),handler);
@@ -43,15 +51,30 @@ public static partial class Plugin
             Hook(Mod("SavedRolePicker"),"UpdateSelection",nameof(Role),true);
             Hook(Mod("LanPanel"),"ApplySettings",nameof(SaveOptions));
             Hook(Mod("QuickReload"),"StartHost",nameof(BeforeReload),true);
+            Hook(typeof(MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect.NCharacterSelectScreen),"InitializeMultiplayerAsHost",nameof(SeedLobby));
+            Hook(Mod("SaveExitGuard"),"NGameReturn",nameof(NormalExit),true);
+            h.Patch(AccessTools.Method(Mod("NativeUi"),"Confirm"),prefix:new HarmonyMethod(typeof(Plugin),nameof(FirstPrompt)),postfix:new HarmonyMethod(typeof(Plugin),nameof(FirstAnswer)));
             Hook(Mod("LanSession"),"Begin",nameof(Begin));
             Hook(Mod("LanSession"),"End",nameof(End));
             Hook(Mod("LanSession"),"Host",nameof(Watch));
             Hook(Mod("RunStateTrust"),"Mark",nameof(Diverged));
+            Hook(Mod("NativeUi"),"Notice",nameof(EndingNotice),true);
             Hook(typeof(MegaCrit.Sts2.Core.Multiplayer.Quality.ConnectionStats),"OnHeartbeatReceived",nameof(Sample));
             Hook(typeof(MegaCrit.Sts2.Core.Multiplayer.Quality.ConnectionStats),"OnPacketLost",nameof(Sample));
             Console.WriteLine("[LanCrew] Ready");
         } catch(Exception e){ h.UnpatchAll(h.Id); Console.Error.WriteLine("[LanCrew] Disabled: "+e); return; }
         Guard(RegisterChat);
+    }
+    static void EndingNotice(string __1,ref string __2){
+        if(__1!="续玩存档已保留"||!__2.Contains("修改了结束流程"))return;
+        try {
+            var patches=Harmony.GetPatchInfo(AccessTools.Method(typeof(MegaCrit.Sts2.Core.Runs.RunManager),"OnEnded"));
+            var names=patches.Prefixes.Concat(patches.Postfixes).Concat(patches.Transpilers).Concat(patches.Finalizers)
+                .Where(p=>p.owner!="sts2_lan_coop").Select(p=>p.PatchMethod.DeclaringType?.Assembly.GetName().Name??p.owner).Distinct().ToArray();
+            Console.WriteLine("[LanCrew] OnEnded: "+string.Join(", ",names));
+            __2="本局存档已保留。若仍有后续章节，请继续游戏；确认完结后可在「继续对局」中手动删除。"+
+                (names.Length>0?"\n参与结算的其他模组："+string.Join("、",names.Take(4)):"");
+        }catch(Exception e){Console.Error.WriteLine(e.Message);}
     }
     static Control Button(Node parent,string name,string title,Action click) {
         var a=Activator.CreateInstance(Mod("UiAction"),parent,title,click,name)!;

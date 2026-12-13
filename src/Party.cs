@@ -32,7 +32,7 @@ public static partial class Plugin
         return host?RitsuLibSidecarHighLevelSend.TrySendAsHostBroadcast(RunManager.Instance,Op,bytes,RitsuLibSidecarDeliverySemantics.StableSync):RitsuLibSidecarHighLevelSend.TrySendAsClient(RunManager.Instance,Op,bytes,RitsuLibSidecarDeliverySemantics.StableSync);
     }
     static void End()=>Guard(()=>{
-        ClearSession();Unwatch();
+        quickHost=null;ClearSession();Unwatch();
         var old=hud;hud=null;inbox=new();stats.Clear();sent.Clear();
         if(GodotObject.IsInstanceValid(old))old!.QueueFree();
     });
@@ -50,6 +50,11 @@ public static partial class Plugin
         check.Pressed+=()=>Guard(()=>Notice(box,Preflight()));
         var rebuild=new Button{Text="保存并重建",Visible=false};box.AddChild(rebuild);
         rebuild.Pressed+=()=>_=Decide(true);
+        var actions=new HBoxContainer{Visible=false};rows.AddChild(actions);
+        void Add(string text,Action action){var button=new Button{Text=text};actions.AddChild(button);button.Pressed+=()=>Guard(action);}
+        Add("快速 SL",()=>Call("QuickReload","Request"));
+        Add("同种重开",()=>_=Decide(true,Restart.Same));
+        Add("随机重开",()=>_=Decide(true,Restart.Random));
         var lines=new Queue<string>();int unread=0;
         void Show(string line){lines.Enqueue(line);while(lines.Count>5)lines.Dequeue();history.Text=string.Join("\n",lines);if(!panel.Visible)unread++;}
         tab.Toggled+=open=>{panel.Visible=open;unread=0;if(!open)input.ReleaseFocus();};
@@ -71,6 +76,7 @@ public static partial class Plugin
         timer.Timeout+=()=>Guard(()=>{
             if(layer!=hud)return;
             check.Visible=!RunManager.Instance.IsInProgress;
+            actions.Visible=watched!=null && !dialog && RunManager.Instance.IsInProgress;
             rebuild.Visible=disconnected && watched!=null && !dialog && RunManager.Instance.IsInProgress;
             if(watched!=null && RunManager.Instance.IsInProgress)Guard(MarkSession);
             long now=System.Environment.TickCount64;

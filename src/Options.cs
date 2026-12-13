@@ -3,7 +3,7 @@ using HarmonyLib;
 using System.Text.Json;
 namespace LanCrew;
 public static partial class Plugin {
-    sealed record Options(int Backups=5,int Corner=0,int Opacity=90);
+    sealed record Options(int Backups=5,int Corner=0,int Opacity=90,bool ConfirmEvery=false);
     static Options options=new();
     static int AutoLimit=>options.Backups;
     static string Config=>ProjectSettings.GlobalizePath("user://sts2_lan_coop/crew.json");
@@ -21,7 +21,9 @@ public static partial class Plugin {
         Text("队伍位置");var corner=new OptionButton();foreach(var s in new[]{"左上","右上","左下","右下"})corner.AddItem(s);corner.Select(options.Corner);row.AddChild(corner);
         Text("不透明度");var opacity=new SpinBox{MinValue=40,MaxValue=100,Step=5,Value=options.Opacity,Suffix="%"};row.AddChild(opacity);
 
-        editors.Add(panel,()=>new((int)count.Value,corner.Selected,(int)opacity.Value));
+        var confirm=new CheckButton{Text="房主每次快速 SL 都确认",ButtonPressed=options.ConfirmEvery};
+        confirm.AddThemeColorOverride("font_color",new Color("382410"));group.AddChild(confirm);group.MoveChild(confirm,row.GetIndex()+1);
+        editors.Add(panel,()=>new((int)count.Value,corner.Selected,(int)opacity.Value,confirm.ButtonPressed));
         Call("NativeUi","FocusLoop",AccessTools.Field(panel.GetType(),"_layer").GetValue(panel));
     }
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object,Func<Options>> editors=new();
