@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <DefineConstants Condition="'$(MenuSource)'!=''">$(DefineConstants);HISTORICAL_MENU</DefineConstants>
+    <DefineConstants Condition="'$(RealPicker)'=='true'">$(DefineConstants);REAL_PICKER</DefineConstants>
+    <DefineConstants Condition="'$(RealSync)'=='true'">$(DefineConstants);REAL_SYNC</DefineConstants>
+    <MenuSource Condition="'$(MenuSource)'==''">$(MSBuildProjectDirectory)/../../src</MenuSource>
+    <UseSharedCompilation>false</UseSharedCompilation>
+    <WarmupSource Condition="'$(WarmupSource)'==''">$(MenuSource)/Mod/LobbyWarmup.cs</WarmupSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../FixtureIp.cs" />
+    <Compile Include="../../src/Core/FrameWork.cs" />
+    <Reference Remove="GodotSharp;sts2;0Harmony;Steamworks.NET" />
+    <Compile Include="GodotModel.cs;Boundaries.cs;../SyncResponseFixtures.cs" />
+    <Compile Include="Program.cs;NetworkFailureUiTests.cs" Condition="'$(RealPicker)'!='true' and '$(RealSync)'!='true'" />
+    <Compile Include="SyncPreflightUiTests.cs;SyncPreflightBoundary.cs;../../src/Mod/NativeConfirmation.cs;../../src/Mod/ModSyncTransport.cs;../../src/Mod/ModSyncWorkflow.cs;../../src/Mod/MobileModSync.cs;../../src/Core/MobileModFiles.cs" Condition="'$(RealSync)'=='true'" />
+    <Compile Include="RoleUiTests.cs;RoleUiBoundary.cs;../../src/Mod/SavedRolePicker.cs;../../src/Core/ItemPreview.cs" Condition="'$(RealPicker)'=='true'" />
+    <Compile Include="../../src/Mod/ClientReturn.cs" Condition="Exists('$(MenuSource)/Mod/ClientReturn.cs')" />
+    <Compile Include="../../src/HomeDiagnostics.cs" Condition="Exists('$(MenuSource)/HomeDiagnostics.cs')" />
+    <Compile Include="ReturnUiTests.cs" Condition="Exists('$(MenuSource)/Mod/ClientReturn.cs') and '$(RealPicker)'!='true' and '$(RealSync)'!='true'" />
+    <Compile Include="../../src/Core/ReturnAddress.cs;../../src/Core/NetworkHealth.cs;../../src/Core/NetworkControl.cs;../../src/Mod/NetworkDiagnosis.cs" />
+    <Compile Include="$(MenuSource)/Mod/LanPanel.cs;$(MenuSource)/Mod/NativeUi.cs;$(MenuSource)/Mod/MultiplayerUi.cs;$(WarmupSource)" />
+    <Compile Include="$(MenuSource)/Skin.cs;$(MenuSource)/Options.cs;$(MenuSource)/Inspect.cs;$(MenuSource)/Menu.cs" />
+    <Compile Include="../../src/Mod/TreeSignal.cs;../../src/Mod/CrewLayout.cs;../../src/Core/ViewPolicy.cs;../../src/Core/LocalAddresses.cs" />
+    <Compile Include="../../src/Mod/ModSyncResponse.cs;../../src/Core/SyncTransferWire.cs;../../src/Core/ModSyncFiles.cs;../../src/Core/ModManifestJson.cs" />
+    <Compile Include="../../src/Core/Endpoint.cs;../../src/Core/LanSettings.cs;../../src/Core/RoomInvite.cs;../../src/Core/ReloadProtocol.cs;../../src/Core/Admission.cs;../../src/Core/ModSyncModel.cs;../../src/Core/SupportedGameVersions.cs;../../src/Core/LobbyDiagnostics.cs;../../src/Core/NativeMessageMap.cs;../../src/Core/SavedRoleChoice.cs" />
+  </ItemGroup>
+  <Target Name="CheckGameReferences" />
+</Project>

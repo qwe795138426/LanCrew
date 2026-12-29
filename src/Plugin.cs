@@ -3,7 +3,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Modding;
 using Sts2LanCoop.Core;
 using System.Reflection;
-using System.Security.Cryptography;
+using Sts2LanCoop.Mod;
 
 namespace LanCrew;
 [ModInitializer(nameof(Init))]
@@ -14,9 +14,9 @@ public static partial class Plugin
     static T Prop<T>(string type,string key) => (T)properties.GetOrAdd((type,key),static k=>Mod(k.Item1).GetProperty(k.Item2)!).GetValue(null)!;
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(string,string),MethodInfo> methods=new();
     static object? Call(string type,string name,params object?[] args) => methods.GetOrAdd((type,name),static k=>AccessTools.Method(Mod(k.Item1),k.Item2)).Invoke(null,args);
-    static bool Active => Prop<bool>("LanSession","Active");
-    static LanSettings Settings => Prop<LanSettings>("LanSession","Settings");
-    static RunCatalog Catalog => Prop<RunCatalog>("SaveLibrary","Catalog");
+    static bool Active => LanSession.Active;
+    static LanSettings Settings => LanSession.Settings;
+    static RunCatalog Catalog => SaveLibrary.Catalog;
     static string lastError="";
     static long lastErrorTime;
     static void Guard(Action work) { try { work(); } catch(Exception e) {
@@ -24,95 +24,87 @@ public static partial class Plugin
         if(lastError==message && now-lastErrorTime<10000)return;
         lastError=message;lastErrorTime=now;Console.Error.WriteLine("[LanCrew] "+message);
     } }
+    public const string Version = "0.8.18";
+    internal const string Owner = "local.sts2.lancrew";
+    private static int initialized;
     public static void Init()
     {
-        var corePath=typeof(RunCatalog).Assembly.Location;
-        try {
-            var info=Path.GetFullPath(Path.Combine(Path.GetDirectoryName(corePath)!,"..","..","release_info.json"));
-            if(!CheckBuild(info))throw new InvalidOperationException("游戏版本未经验证");
-            foreach(var pair in new[]{("RunStateTrust","Trusted"),("SaveLibrary","ActiveEntry"),("SaveLibrary","Catalog"),("LanSession","Settings"),("NativePage","Body")})
-                if(Mod(pair.Item1).GetProperty(pair.Item2)==null)throw new MissingMemberException(pair.Item2);
-        }catch(Exception ex){Console.Error.WriteLine("[LanCrew] 自检未通过，已停用："+ex.Message);return;}
-        using var dll=File.OpenRead(corePath);
-        if(Convert.ToHexString(SHA256.HashData(dll))!="999AB055B9D78DF3FC659B75C3760D8AACCD3DBD1B32D9E20D28A30A5BFF1493") { Console.WriteLine("[LanCrew] Unsupported LAN build"); return; }
-        Guard(InstallSyncGuard);
-        var h=new Harmony("local.sts2.lancrew");
-        void Hook(Type t,string name,string handler,bool before=false) {
-            var hm=new HarmonyMethod(typeof(Plugin),handler);
-            h.Patch(AccessTools.Method(t,name),prefix:before?hm:null,postfix:before?null:hm);
+        if (Interlocked.CompareExchange(ref initialized, 1, 0) != 0) return;
+        var h = new Harmony(Owner);
+        var installing = false;
+        try
+        {
+            var directory = Path.GetDirectoryName(typeof(Plugin).Assembly.Location)!;
+            var mods = Path.GetFullPath(Path.Combine(directory, ".."));
+            if (Conflict(mods) is { } conflict) throw new InvalidOperationException(conflict);
+            if (BuildProblem(Path.Combine(mods, "..", "release_info.json")) is {} problem)
+                throw new InvalidOperationException(problem);
+            installing = true;
+            h.PatchAll(typeof(Plugin).Assembly);
+            foreach(var method in new[]{"OnHeartbeatReceived","OnPacketLost"})
+                h.Patch(AccessTools.Method(typeof(MegaCrit.Sts2.Core.Multiplayer.Quality.ConnectionStats),method),
+                    prefix:new HarmonyMethod(typeof(Plugin),nameof(SampleBefore)),postfix:new HarmonyMethod(typeof(Plugin),nameof(Sample)));
+            LanRuntime.Attach();
+            Console.WriteLine($"[LanCrew] {Version} 已启用。入房 6，SL 3，模组同步 2。");
         }
-        try {
-            Hook(typeof(RunCatalog),"Commit",nameof(PreserveKey),true);
-            Hook(Mod("RunStorage"),"Matches",nameof(MatchBranch),true);
-            Hook(typeof(RunCatalog),"Prune",nameof(Pin),true);
-            Hook(Mod("MultiplayerUi"),"Attach",nameof(Menu));
-            Hook(Mod("LanPanel"),"ShowSlots",nameof(Inspect));
-            h.Patch(Mod("LanPanel").GetConstructors(BindingFlags.NonPublic|BindingFlags.Instance).Single(),postfix:new HarmonyMethod(typeof(Plugin),nameof(AddWait)));
-            Hook(Mod("SavedRolePicker"),"UpdateSelection",nameof(Role),true);
-            Hook(Mod("LanPanel"),"ApplySettings",nameof(SaveOptions));
-            Hook(Mod("QuickReload"),"StartHost",nameof(BeforeReload),true);
-            Hook(typeof(MegaCrit.Sts2.Core.Nodes.Screens.CharacterSelect.NCharacterSelectScreen),"InitializeMultiplayerAsHost",nameof(SeedLobby));
-            Hook(Mod("SaveExitGuard"),"NGameReturn",nameof(NormalExit),true);
-            h.Patch(AccessTools.Method(Mod("NativeUi"),"Confirm"),prefix:new HarmonyMethod(typeof(Plugin),nameof(FirstPrompt)),postfix:new HarmonyMethod(typeof(Plugin),nameof(FirstAnswer)));
-            Hook(Mod("LanSession"),"Begin",nameof(Begin));
-            Hook(Mod("LanSession"),"End",nameof(End));
-            Hook(Mod("LanSession"),"Host",nameof(Watch));
-            Hook(Mod("RunStateTrust"),"Mark",nameof(Diverged));
-            Hook(Mod("NativeUi"),"Notice",nameof(EndingNotice),true);
-            Hook(typeof(MegaCrit.Sts2.Core.Multiplayer.Quality.ConnectionStats),"OnHeartbeatReceived",nameof(Sample));
-            Hook(typeof(MegaCrit.Sts2.Core.Multiplayer.Quality.ConnectionStats),"OnPacketLost",nameof(Sample));
-            Console.WriteLine("[LanCrew] Ready");
-        } catch(Exception e){ h.UnpatchAll(h.Id); Console.Error.WriteLine("[LanCrew] Disabled: "+e); return; }
-        Guard(RegisterChat);
+        catch(Exception e)
+        {
+            if (installing) h.UnpatchAll(h.Id);
+            Console.Error.WriteLine("[LanCrew] 初始化失败，已停用。" + e);
+            throw;
+        }
     }
-    static void EndingNotice(string __1,ref string __2){
-        if(__1!="续玩存档已保留"||!__2.Contains("修改了结束流程"))return;
+    internal static string? Conflict(string? mods = null)
+    {
+        var own = typeof(Plugin).Assembly;
+        var loaded = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a != own &&
+            new[]{"LanCrew", "sts2_lan_coop", "Sts2LanLinux"}.Contains(a.GetName().Name, StringComparer.OrdinalIgnoreCase));
+        var evidence=loaded==null?null:"已加载程序集 "+loaded.GetName().Name;
+        if (mods != null && Directory.Exists(mods))
+        {
+            foreach (var dir in Directory.EnumerateDirectories(mods).Prepend(mods))
+            {
+                if (new[]{"sts2_lan_coop", "Sts2LanLinux", "LanCrew"}.FirstOrDefault(id =>
+                    (id != "LanCrew" || !Path.GetFullPath(dir).Equals(Path.GetDirectoryName(own.Location), OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) &&
+                    (File.Exists(Path.Combine(dir,id+".json")) || File.Exists(Path.Combine(dir,id+".dll")))) is {} found)
+                    evidence ??= "mods 内存在 "+found+" 的清单或 DLL";
+            }
+        }
+        return evidence!=null ? $"检测到旧版或重复 LAN 模组（本机{evidence}）。请退出游戏，将 sts2_lan_coop、Sts2LanLinux、旧 LanCrew 移出 mods，仅保留新版 LanCrew。不要删除 user://sts2_lan_coop。" : null;
+    }
+    // A late native callback must not queue another history scan or show another warning.
+    static (long Session,long Connection,string Id,string Revision,string Kind)? lastEndingNotice;
+    static bool ClaimEndingNotice(RunEntry entry,string kind){
+        var key=(session,connection,entry.Id,entry.Revision,kind);
+        if(lastEndingNotice==key)return false;
+        lastEndingNotice=key;return true;
+    }
+    internal const string CleanupNotice="本局已结束，存档清理未完成。请返回存档管理或重启重试。";
+    internal static bool EndingNotice(Node __0,string __1,ref string __2){
+        if(__1!="存档清理待重试" || !(__2==CleanupNotice || __2.StartsWith(CleanupNotice+"\n",StringComparison.Ordinal) ||
+            __2.StartsWith("主机已确认放弃，本局归档清理未完成。\n",StringComparison.Ordinal)))return true;
+        __2=CleanupNotice;
         try {
-            var patches=Harmony.GetPatchInfo(AccessTools.Method(typeof(MegaCrit.Sts2.Core.Runs.RunManager),"OnEnded"));
-            var names=patches.Prefixes.Concat(patches.Postfixes).Concat(patches.Transpilers).Concat(patches.Finalizers)
-                .Where(p=>p.owner!="sts2_lan_coop").Select(p=>p.PatchMethod.DeclaringType?.Assembly.GetName().Name??p.owner).Distinct().ToArray();
-            Console.WriteLine("[LanCrew] OnEnded: "+string.Join(", ",names));
-            __2="本局存档已保留。若仍有后续章节，请继续游戏；确认完结后可在「继续对局」中手动删除。"+
-                (names.Length>0?"\n参与结算的其他模组："+string.Join("、",names.Take(4)):"");
-        }catch(Exception e){Console.Error.WriteLine(e.Message);}
+            if(Active && watched!=null && Prop<RunEntry?>("SaveLibrary","ActiveEntry") is {} entry){
+                var catalog=Catalog;RequireCurrent(catalog,entry);
+                if(!ClaimEndingNotice(entry,"cleanup"))return false;
+                // Complete writes a revision-bound note before retirement. No sibling scan needed.
+                if(StatusOf(catalog,entry,null,[])!=Outcome.Open)__2="本局已结束，存档清理未完成。可在「存档管理 → 已结束」找回本局。";
+            }
+        }catch(Exception){ /* Keep the generic retry guidance. */ }
+        return true;
     }
-    static Control Button(Node parent,string name,string title,Action click) {
-        var a=Activator.CreateInstance(Mod("UiAction"),parent,title,click,name)!;
-        return (Control)a.GetType().GetProperty("Node")!.GetValue(a)!;
+    static void ShowUnconfirmed(string text)=>NativeUi.Notice(((SceneTree)Engine.GetMainLoop()).Root,"续玩存档已保留",text);
+    internal static async Task GuardedVictory(MegaCrit.Sts2.Core.Saves.SerializableRun run){
+        const string uncertain="暂未核实最终结局，存档已保留。若仍有后续章节可继续，确认完结后可在「存档管理」中标记已结束。";
+        try {
+            var source=RunStorage.Key(run);
+            if(!Active || watched==null || !ReferenceEquals(watched,Prop<object?>("LanSession","HostedService")) ||
+               Prop<RunEntry?>("SaveLibrary","ActiveEntry") is not {Kind:RunKind.Lan} entry ||
+               entry.Owner!=Settings.PlayerId || Source(entry)!=source || !ClaimEndingNotice(entry,"uncertain"))return;
+            var c=Catalog;var generation=session;var subscription=connection;
+            if(Prop<bool>("RunStateTrust","Trusted") && await WaitForResult(c,entry,generation,true))return;
+            if(CurrentEnding(c,entry,generation,subscription))ShowUnconfirmed(uncertain);
+        }catch(Exception){Console.Error.WriteLine("[LanCrew] 结局复核未完成，保留存档。");}
     }
-    static void Notice(Node owner,string msg) => Call("NativeUi","Notice",owner,"同行",msg);
-    static void Menu(Control __0) => Guard(()=>{
-        var holder=__0.GetNode<Control>("LanCards/CardLayout");
-        if(holder.HasNode("Reopen"))return;
-        Guard(LoadOptions);
-        bool checkedMarker=false;
-        void CheckMarker(){
-            if(checkedMarker||!holder.IsVisibleInTree()||Active||dialog)return;
-            checkedMarker=true;_=Interrupted(__0);
-        }
-        holder.VisibilityChanged+=CheckMarker;CheckMarker();
-        void Launch(RunEntry entry) {
-            if(Active || !__0.IsVisibleInTree())return;
-            Call("LanSession","Host",__0,null,entry);
-        }
-        Button(holder,"Reopen","重建上局",()=>{
-            try {
-                Call("RunStorage","RequireIdle"); Call("SaveLibrary","ImportWorking");
-                var last=Catalog.Inspect().Select(i=>i.Entry).OfType<RunEntry>().Where(x=>x.Owner==Settings.PlayerId).MaxBy(x=>x.SavedAt);
-                if(last==null)Notice(__0,"还没有可继续的房主存档。");else Launch(last);
-            }catch(Exception e){ Notice(__0,e.GetBaseException().Message); }
-        }).Position=new Vector2(24,760);
-        Button(holder,"History","存档管理",()=>{
-            try { History(__0,Launch); } catch(Exception e){Notice(__0,e.GetBaseException().Message);}
-        }).Position=new Vector2(804,760);
-        Call("NativeUi","FocusLoop",__0);
-        void Describe(string card,string text) {
-            var label=holder.GetNode<MegaCrit.Sts2.addons.mega_text.MegaRichTextLabel>(card+"/%Description");
-            label.Text=text;
-        }
-        Describe("CreateLan",$"2 至 4 人 · UDP {Settings.HostPort}\n"+(string.IsNullOrWhiteSpace(Settings.ExternalEndpoint)?"局域网房间":"已配置公网邀请"));
-        Describe("JoinLan",Settings.RecentConnections.Any()?"最近连接已保留\n查看房间或等待续局":"输入地址或等待续局");
-        var entry=Catalog.Inspect().Select(i=>i.Entry).OfType<RunEntry>().Where(x=>x.Owner==Settings.PlayerId).MaxBy(x=>x.SavedAt);
-        if(entry!=null)Describe("ContinueLan",$"第 {entry.Act} 幕 · 第 {entry.Floor} 层\n{entry.PlayerCount} 人 · {entry.SavedAt.ToLocalTime():MM-dd HH:mm}");
-    });
 }

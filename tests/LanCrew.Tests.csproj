@@ -1,0 +1,4 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../src/LanCrew.csproj" /><Compile Remove="menu/**/*.cs;saves-ui/**/*.cs;view/**/*.cs" /></ItemGroup>
+</Project>

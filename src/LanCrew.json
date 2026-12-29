@@ -1,0 +1,12 @@
+{
+  "id": "LanCrew",
+  "name": "同行 · LAN Crew",
+  "version": "0.8.18",
+  "min_game_version": "0.115.0",
+  "author": "STS2 LAN Co-op contributors & LAN Crew contributors",
+  "description": "跨平台直连、组队通信与全员快速 SL 集成测试版。请移走旧 sts2_lan_coop 和 Sts2LanLinux，所有玩家安装同版。",
+  "has_pck": false,
+  "has_dll": true,
+  "affects_gameplay": false,
+  "dependencies": []
+}

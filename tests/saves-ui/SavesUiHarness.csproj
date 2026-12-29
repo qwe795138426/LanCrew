@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><EnableDefaultCompileItems>false</EnableDefaultCompileItems><UseSharedCompilation>false</UseSharedCompilation></PropertyGroup>
+  <ItemGroup>
+    <Reference Remove="GodotSharp;sts2;0Harmony;Steamworks.NET" />
+    <Compile Include="../menu/GodotModel.cs;Boundaries.cs;Program.cs;ReviewCases.cs" />
+    <Compile Include="../../src/Core/RunCatalog.cs;../../src/Core/SaveBrowse.cs;../../src/Core/ItemPreview.cs;../../src/SaveInspection.cs;../../src/Mod/RunStorage.Recovery.cs" />
+    <Compile Include="../../src/Skin.cs;../../src/Mod/SaveBrowser.cs;../../src/Mod/SaveBrowseUi.cs;../../src/Mod/NativeUi.cs;../../src/Mod/TreeSignal.cs;../../src/Mod/CrewLayout.cs" />
+  </ItemGroup>
+  <Target Name="CheckGameReferences" />
+</Project>

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <UseSharedCompilation>false</UseSharedCompilation>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../FixtureIp.cs" />
+    <Compile Include="../../src/Core/FrameWork.cs" />
+    <Reference Remove="GodotSharp;sts2;0Harmony;Steamworks.NET" />
+    <Compile Include="../menu/GodotModel.cs;../menu/Boundaries.cs" />
+    <Compile Include="Program.cs" />
+    <Compile Include="../../src/Mod/ClientReturn.cs" />
+    <Compile Include="../../src/Core/ReturnAddress.cs;../../src/Core/NetworkHealth.cs;../../src/Core/NetworkControl.cs;../../src/Mod/NetworkDiagnosis.cs" />
+    <Compile Include="../../src/Mod/LanPanel.cs;../../src/Mod/NativeUi.cs;../../src/Mod/MultiplayerUi.cs;../../src/Mod/LobbyWarmup.cs;../../src/Mod/InvitePanel.cs" />
+    <Compile Include="../../src/HomeDiagnostics.cs" />
+    <Compile Include="../../src/Skin.cs;../../src/Options.cs;../../src/Inspect.cs;../../src/Menu.cs" />
+    <Compile Include="../../src/Mod/TreeSignal.cs;../../src/Mod/CrewLayout.cs;../../src/Core/ViewPolicy.cs;../../src/Core/LocalAddresses.cs" />
+    <Compile Include="../../src/Mod/ModSyncResponse.cs;../../src/Core/SyncTransferWire.cs;../../src/Core/ModSyncFiles.cs;../../src/Core/ModManifestJson.cs" />
+    <Compile Include="../../src/Core/Endpoint.cs;../../src/Core/LanSettings.cs;../../src/Core/RoomInvite.cs;../../src/Core/ReloadProtocol.cs;../../src/Core/Admission.cs;../../src/Core/ModSyncModel.cs;../../src/Core/SupportedGameVersions.cs;../../src/Core/LobbyDiagnostics.cs;../../src/Core/NativeMessageMap.cs;../../src/Core/SavedRoleChoice.cs" />
+  </ItemGroup>
+  <Target Name="CheckGameReferences" />
+</Project>

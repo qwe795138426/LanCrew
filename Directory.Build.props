@@ -1,0 +1,23 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NuGetAudit>false</NuGetAudit>
+    <Steam Condition="'$(Steam)'==''">$(HOME)/.local/share/Steam/steamapps</Steam>
+    <Game Condition="'$(Game)'==''">$(Steam)/common/Slay the Spire 2</Game>
+    <Data Condition="'$(Data)'=='' and Exists('$(Game)/data_sts2_windows_x86_64/sts2.dll')">$(Game)/data_sts2_windows_x86_64</Data>
+    <Data Condition="'$(Data)'==''">$(Game)/data_sts2_linuxbsd_x86_64</Data>
+    <CopyGameReferences Condition="'$(MSBuildProjectName)'=='LanCrew'">false</CopyGameReferences>
+    <CopyGameReferences Condition="'$(CopyGameReferences)'==''">true</CopyGameReferences>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="GodotSharp;sts2;0Harmony;Steamworks.NET">
+      <HintPath>$(Data)/%(Identity).dll</HintPath>
+      <Private>$(CopyGameReferences)</Private>
+    </Reference>
+  </ItemGroup>
+  <Target Name="CheckGameReferences" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(Data)/sts2.dll')" Text="请使用 -p:Game=游戏目录 或 -p:Data=游戏程序集目录" />
+  </Target>
+</Project>
